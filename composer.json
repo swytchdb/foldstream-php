@@ -1,0 +1,38 @@
+{
+    "name": "foldstream/sdk",
+    "description": "Foldstream for PHP: send events, manage aggregates and funnels, and read and stream their live results.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "foldstream",
+        "analytics",
+        "events",
+        "funnels",
+        "real-time"
+    ],
+    "homepage": "https://foldstream.tech",
+    "require": {
+        "php": ">=8.2",
+        "ext-curl": "*",
+        "ext-json": "*"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^11.5"
+    },
+    "autoload": {
+        "psr-4": {
+            "Foldstream\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Foldstream\\Tests\\": "tests/"
+        }
+    },
+    "scripts": {
+        "test": "phpunit"
+    },
+    "config": {
+        "sort-packages": true
+    }
+}
