@@ -41,6 +41,14 @@ final class ClientTest extends TestCase
     /** @var list<FoldstreamException> */
     private array $reported = [];
 
+    public function testSeries(): void
+    {
+        $this->transport->answer(200, '{"interval":"5s","points":[{"start":0,"value":7}]}');
+        $series = $this->client()->series(['sold', 'x:y'], 1000, 6000, '5s');
+        self::assertSame(7, $series['points'][0]['value']);
+        self::assertSame(self::API . '/results/series?ids=sold%3Ax%253Ay&from=1000&to=6000&interval=5s', $this->transport->requests[0]['url']);
+    }
+
     protected function setUp(): void
     {
         $this->transport = new FakeTransport();

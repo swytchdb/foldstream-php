@@ -399,3 +399,14 @@ Set `FOLDSTREAM_API_URL` and `FOLDSTREAM_COLLECTOR_URL` to point it at another s
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Time series and presence
+
+Current reads and streams show the current UTC interval. A 25-second activity window at five-second resolution includes the current interval and the next five. Use distinct visitor IDs for presence. For longer history, replace the activity window with rollups, each with a larger interval and longer retention. Range reads return up to 10,000 points with start times in Unix milliseconds.
+
+```php
+$active = $client->aggregates->create(name: 'Presence', event: 'heartbeat', field: 'visitor',
+    type: \Foldstream\FieldType::String, method: \Foldstream\AggregateMethod::CountDistinct,
+    series: ['interval' => '5s', 'retention' => '1h', 'activity_frequency' => '25s']);
+$points = $client->series($active->id, (time() - 60) * 1000, time() * 1000, '5s');
+```

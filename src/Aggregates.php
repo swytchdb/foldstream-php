@@ -70,8 +70,12 @@ final class Aggregates
         ?FieldType $type = null,
         AggregateMethod $method = AggregateMethod::Count,
         array $breakout = [],
+        ?array $series = null,
     ): Aggregate {
         $body = ['name' => $name, 'event' => $event, 'method' => $method->value];
+        if ($series !== null) {
+            $body['series'] = $series;
+        }
         if ($field !== null) {
             $body['field'] = $field;
         }

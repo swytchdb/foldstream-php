@@ -160,6 +160,18 @@ final class Client
     }
 
     /**
+     * Read intervals overlapping [from, to) in Unix milliseconds.
+     * @param AggregateRef|string|array<array-key, mixed> $ref
+     * @return array{interval:string,points:list<array{start:int,value:int|float}>}
+     */
+    public function series(AggregateRef|string|array $ref, int $from, int $to, ?string $interval = null): array
+    {
+        $query = http_build_query(['ids' => (string) AggregateRef::from($ref), 'from' => $from, 'to' => $to, 'interval' => $interval]);
+
+        return $this->request('GET', '/results/series?' . $query);
+    }
+
+    /**
      * Reads the current results of the aggregates and funnels a query names.
      *
      *     $results = $foldstream->read(new Query(aggregates: [['revenue', 42]], funnels: ['checkout']));

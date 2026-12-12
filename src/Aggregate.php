@@ -29,6 +29,7 @@ final class Aggregate
         public readonly ?int $combinations,
         public readonly \DateTimeImmutable $createdAt,
         public readonly int $createdBy,
+        public readonly ?array $series = null,
     ) {
     }
 
@@ -38,6 +39,7 @@ final class Aggregate
     public static function fromArray(array $data): self
     {
         return new self(
+            series: $data['series'] ?? null,
             id: (string) $data['id'],
             name: (string) $data['name'],
             event: (string) $data['event'],
