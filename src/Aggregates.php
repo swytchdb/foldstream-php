@@ -35,6 +35,27 @@ final class Aggregates
     }
 
     /**
+     * Lists recorded combinations in definition order with their current values.
+     * Pass back each cursor until it is "0", even if the page is empty.
+     *
+     * @return array{rows: list<array{breakout: list<string>, value: int|float}>, cursor: string}
+     *
+     * @throws FoldstreamException
+     */
+    public function breakouts(string $id, string $cursor = ''): array
+    {
+        if ($id === '') {
+            throw new InvalidException('Name the aggregate to enumerate.');
+        }
+        $path = '/aggregates/' . rawurlencode($id) . '/breakouts';
+        if ($cursor !== '') {
+            $path .= '?cursor=' . rawurlencode($cursor);
+        }
+
+        return $this->client->request('GET', $path);
+    }
+
+    /**
      * Defines an aggregate. It counts from now on; for an aggregate of a field, the events from before are added
      * some time later, and $backfilling is true until then. An aggregate cannot be changed afterwards, only
      * deleted.

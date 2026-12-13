@@ -162,6 +162,16 @@ Definitions support up to five breakout fields, subject to your plan. Supply val
 were defined. Breakout values are compared as text, and the SDK handles encoding. A combination no event has carried yet
 reads as 0.
 
+### List breakout combinations
+
+Use a backend key to read recorded combinations and their current values in pages.
+
+```php
+$page = $foldstream->aggregates->breakouts($shopRevenue->id);
+```
+
+Each row lists the breakout values in field order. Pass the returned cursor as the last argument to fetch the next page, even after an empty page. Stop when the cursor is `"0"`.
+
 ### Managing definitions
 
 ```php
@@ -410,3 +420,37 @@ $active = $client->aggregates->create(name: 'Presence', event: 'heartbeat', fiel
     series: ['interval' => '5s', 'retention' => '1h', 'activity_frequency' => '25s']);
 $points = $client->series($active->id, (time() - 60) * 1000, time() * 1000, '5s');
 ```
+
+## Integration provisioning
+
+An integration can activate a new organization without a console account. Ask the administrator for an
+organization contact email and explicit acceptance of the terms and privacy policy. Pass the version they
+accepted. Persist the installation secret **before** making the first request. Load the same value for every
+retry of that activation, including after a timeout.
+
+```php
+use Foldstream\Client;
+use Foldstream\Credentials;
+
+// Generate once. Save this pending state in protected server-side storage.
+$secret = Client::installationSecret();
+
+// After the pending state is saved, use the same arguments on every retry.
+$credentials = Client::provision($publicKey, $secret, $organization, $contactEmail, $acceptedVersion);
+$record = $credentials->export(); // Save securely before clearing the pending state.
+
+// On later requests, load the saved record and construct a fresh client.
+$client = Credentials::restore($record)->client();
+$billing = $client->billing();
+```
+
+Only call these methods for an administrator authorized by your integration.
+
+- `invitation()` returns the organization's reusable invitation URL.
+- `choosePlan($plan, $currency)` returns `checkout_url`, the upgraded `plan` or a scheduled `pending_plan`
+  with `pending_at`. Read `billing()` for confirmed terms, usage and available offers.
+- `billingPortal()` returns a temporary URL for the organization’s existing billing customer.
+
+Keep the record, installation secret, invitations and billing URLs out of logs and public responses.
+Restored copies share the original organization. Local disconnection removes saved credentials and pending
+state from the copy. Contact support using the organization contact address if credentials are lost.

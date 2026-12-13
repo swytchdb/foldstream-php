@@ -48,6 +48,123 @@ security:
   - backendKey: []
   - browserToken: []
 paths:
+  /v1/provision:
+    post:
+      operationId: provision
+      summary: Activate an organization after explicit administrator consent
+      security: [{provisioningKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [name, contact_email, consent_version, installation_secret]
+              properties:
+                name: {type: string, maxLength: 100}
+                contact_email: {type: string, format: email}
+                consent_version: {type: string}
+                installation_secret: {type: string, writeOnly: true, description: Persist 32 random bytes as unpadded base64url and reuse on retry.}
+      responses:
+        '201':
+          description: The original tenant credentials on success or identical replay.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [organization_id, project, key, collection_url]
+                properties:
+                  organization_id: {type: integer}
+                  project: {type: string}
+                  key: {type: string}
+                  collection_url: {type: string, format: uri}
+        '409': {description: Installation parameters changed or credentials revoked.}
+        '422': {description: Current document acceptance required.}
+  /v1/projects/{slug}/invite:
+    post:
+      operationId: invitation
+      summary: Get the current organization invitation
+      security: [{managementKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/slug'
+      responses:
+        '200':
+          description: Get the current organization invitation
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: {type: string, format: uri}
+  /v1/projects/{slug}/billing:
+    get:
+      operationId: billing
+      summary: Read terms, usage and offers
+      security: [{managementKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/slug'
+      responses:
+        '200':
+          description: Read terms, usage and offers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  terms: {type: object}
+                  offers: {type: array, items: {type: object}}
+                  usage: {type: object, properties: {month: {type: string}, events: {type: integer}}}
+                  pending_plan: {type: string}
+                  pending_at: {type: [string, 'null'], format: date-time}
+                  subscribed: {type: boolean}
+                  currency: {type: string}
+                  subscription_status: {type: string}
+  /v1/projects/{slug}/billing/plan:
+    post:
+      operationId: choosePlan
+      summary: Start checkout, upgrade immediately or schedule a downgrade
+      security: [{managementKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/slug'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan]
+              properties:
+                plan: {type: string}
+                currency: {type: string, enum: [eur, usd]}
+      responses:
+        '200':
+          description: Start checkout, upgrade immediately or schedule a downgrade
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  checkout_url: {type: string, format: uri}
+                  plan: {type: string}
+                  pending_plan: {type: string}
+                  pending_at: {type: string, format: date-time}
+  /v1/projects/{slug}/billing/portal:
+    post:
+      operationId: billingPortal
+      summary: Open billing management
+      security: [{managementKey: []}]
+      parameters:
+        - $ref: '#/components/parameters/slug'
+      responses:
+        '200':
+          description: Open billing management
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url: {type: string, format: uri}
   /v1/projects/{slug}/results/series:
     get:
       operationId: getSeries
@@ -305,6 +422,40 @@ paths:
         '409': { $ref: '#/components/responses/Conflict' }
         '422': { $ref: '#/components/responses/Invalid' }
         '500': { $ref: '#/components/responses/Internal' }
+  /v1/projects/{slug}/aggregates/{id}/breakouts:
+    get:
+      operationId: listBreakouts
+      tags: [aggregates]
+      summary: List recorded breakout combinations and current values
+      description: |
+        Start without a cursor and pass back each returned cursor until it is "0".
+        Pages are unordered and may be empty or repeat combinations during a scan.
+      security:
+        - backendKey: []
+      parameters:
+        - $ref: '#/components/parameters/slug'
+        - name: id
+          in: path
+          required: true
+          schema: { type: string }
+        - name: cursor
+          in: query
+          schema: { type: string }
+      responses:
+        '200':
+          description: One page of combinations in the aggregate's field order.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BreakoutPage'
+              example:
+                rows: [{ breakout: ['42', '7'], value: 3 }]
+                cursor: '0'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '500': { $ref: '#/components/responses/Internal' }
   /v1/projects/{slug}/aggregates/{id}:
     delete:
       operationId: deleteAggregate
@@ -468,6 +619,14 @@ paths:
           description: Not a `GET` request.
 components:
   securitySchemes:
+    provisioningKey:
+      type: http
+      scheme: bearer
+      description: Publicly distributable provisioning key for one integration, catalog and Stripe configuration.
+    managementKey:
+      type: http
+      scheme: bearer
+      description: Privileged backend key returned during activation of this project.
     backendKey:
       type: http
       scheme: bearer
@@ -724,6 +883,23 @@ components:
           maxItems: 5
           items:
             type: string
+    BreakoutPage:
+      type: object
+      required: [rows, cursor]
+      properties:
+        rows:
+          type: array
+          items:
+            type: object
+            required: [breakout, value]
+            properties:
+              breakout:
+                type: array
+                items: { type: string }
+              value: { type: number }
+        cursor:
+          type: string
+          description: Opaque continuation cursor. "0" ends the scan.
     Aggregate:
       type: object
       required: [id, name, event, method, expression, backfilling, created_at, created_by]

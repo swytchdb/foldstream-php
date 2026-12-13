@@ -420,7 +420,91 @@ final class Client
      */
     public function request(string $method, string $path, ?array $body = null, ?int &$status = null): ?array
     {
-        $headers = $this->headers() + ['Accept' => 'application/json'];
+        return self::sendJson($this->transport, $this->timeout, $method, $this->projectUrl($path), $this->headers(), $body, $status);
+    }
+
+    /** Generate once and persist before sending the activation request. */
+    public static function installationSecret(): string
+    {
+        return rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
+    }
+
+    /** Call only after explicit acceptance of the supplied document version. */
+    public static function provision(
+        #[\SensitiveParameter] string $provisioningKey,
+        #[\SensitiveParameter] string $installationSecret,
+        string $name,
+        string $contactEmail,
+        string $consentVersion,
+        string $apiUrl = self::DEFAULT_API_URL,
+        ?Transport $transport = null,
+        float $timeout = 30.0,
+    ): Credentials {
+        if (!str_starts_with($provisioningKey, 'fsp_')) {
+            throw new ConfigException('A provisioning key is required.');
+        }
+        $data = self::sendJson($transport ?? new CurlTransport(), $timeout, 'POST', rtrim($apiUrl, '/') . '/v1/provision',
+            ['Authorization' => 'Bearer ' . $provisioningKey], [
+                'installation_secret' => $installationSecret,
+                'name' => $name,
+                'contact_email' => $contactEmail,
+                'consent_version' => $consentVersion,
+            ]);
+        return Credentials::restore([
+            'version' => 1,
+            'organization_id' => $data['organization_id'] ?? null,
+            'project' => $data['project'] ?? null,
+            'key' => $data['key'] ?? null,
+        ]);
+    }
+
+    public function invitation(): string
+    {
+        return $this->managementUrl('/invite');
+    }
+
+    public function billingPortal(): string
+    {
+        return $this->managementUrl('/billing/portal');
+    }
+
+    private function managementUrl(string $path): string
+    {
+        $url = $this->request('POST', $path)['url'] ?? null;
+        if (!is_string($url) || !preg_match('~^https?://~', $url)) {
+            throw new ServerException('Missing management URL.');
+        }
+        return $url;
+    }
+
+    /** @return array<string, mixed> */
+    public function billing(): array
+    {
+        return $this->request('GET', '/billing') ?? throw new ServerException('Missing billing data.');
+    }
+
+    /** @return array{checkout_url?: string, plan?: string, pending_plan?: string, pending_at?: string} */
+    public function choosePlan(string $plan, string $currency = 'eur'): array
+    {
+        return $this->request('POST', '/billing/plan', ['plan' => $plan, 'currency' => $currency])
+            ?? throw new ServerException('Missing plan decision.');
+    }
+
+    public function __serialize(): array
+    {
+        throw new \LogicException('Persist credentials explicitly instead of serializing a client.');
+    }
+
+    public function __debugInfo(): array
+    {
+        return ['project' => $this->project];
+    }
+
+    private static function sendJson(
+        Transport $transport, float $timeout, string $method, string $url,
+        #[\SensitiveParameter] array $headers, #[\SensitiveParameter] ?array $body, ?int &$status = null,
+    ): ?array {
+        $headers['Accept'] = 'application/json';
         $payload = null;
         if ($body !== null) {
             $headers['Content-Type'] = 'application/json';
@@ -430,7 +514,7 @@ final class Client
                 throw new InvalidException('The request cannot be encoded: ' . $e->getMessage(), previous: $e);
             }
         }
-        $response = $this->transport->send($method, $this->projectUrl($path), $headers, $payload, $this->timeout);
+        $response = $transport->send($method, $url, $headers, $payload, $timeout);
         $status = $response->status;
         if ($status < 200 || $status > 299) {
             throw FoldstreamException::fromResponse($response);

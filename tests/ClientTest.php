@@ -41,6 +41,20 @@ final class ClientTest extends TestCase
     /** @var list<FoldstreamException> */
     private array $reported = [];
 
+    public function testBreakouts(): void
+    {
+        $this->transport->answer(200, '{"rows":[],"cursor":"9007199254740993"}');
+        $this->transport->answer(200, '{"rows":[{"breakout":["42","a:b,c"],"value":12.5}],"cursor":"0"}');
+        $aggregates = $this->client()->aggregates;
+        $first = $aggregates->breakouts('sold');
+        $last = $aggregates->breakouts('sold', $first['cursor']);
+        $url = self::API . '/aggregates/sold/breakouts';
+        self::assertSame($url, $this->transport->requests[0]['url']);
+        self::assertSame($url . '?cursor=9007199254740993', $this->transport->requests[1]['url']);
+        self::assertSame([['breakout' => ['42', 'a:b,c'], 'value' => 12.5]], $last['rows']);
+        self::assertSame('0', $last['cursor']);
+    }
+
     public function testSeries(): void
     {
         $this->transport->answer(200, '{"interval":"5s","points":[{"start":0,"value":7}]}');
