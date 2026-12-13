@@ -254,7 +254,26 @@ final class Client
         if ($query->count() > Query::MAX_PER_REQUEST) {
             throw new InvalidException(sprintf('A stream follows at most %d results.', Query::MAX_PER_REQUEST));
         }
-        $url = $this->projectUrl('/results/stream?' . $query->toQueryString());
+        yield from $this->follow($query, $timeout);
+    }
+
+    /**
+     * Yields recorded combinations on connection, then new and changed rows.
+     *
+     * @return \Generator<int, array{breakout: list<string>, value: int|float}>
+     */
+    public function streamBreakouts(string $id, ?float $timeout = null): \Generator
+    {
+        if ($id === '' || strpbrk($id, ',:') !== false) {
+            throw new InvalidException('Invalid aggregate ID.');
+        }
+        yield from $this->follow(new Query(), $timeout, $id);
+    }
+
+    private function follow(Query $query, ?float $timeout, ?string $wide = null): \Generator
+    {
+        $params = $wide === null ? $query->toQueryString() : 'breakouts=' . rawurlencode($wide);
+        $url = $this->projectUrl('/results/stream?' . $params);
         $headers = $this->headers() + ['Accept' => 'text/event-stream', 'Cache-Control' => 'no-store'];
         $deadline = $timeout === null ? null : microtime(true) + $timeout;
 
@@ -294,6 +313,11 @@ final class Client
                             $expired = true;
                         } elseif (!is_array($payload) || !is_string($payload['id'] ?? null)) {
                             continue;
+                        } elseif ($wide !== null) {
+                            if ($event === 'breakout' && $payload['id'] === $wide && is_array($payload['breakout'] ?? null)
+                                && (is_int($payload['value'] ?? null) || is_float($payload['value'] ?? null))) {
+                                yield ['breakout' => $payload['breakout'], 'value' => $payload['value']];
+                            }
                         } elseif ($event === 'aggregate' && (is_int($payload['value'] ?? null) || is_float($payload['value'] ?? null))) {
                             $key = (string) new AggregateRef(
                                 $payload['id'],
@@ -359,6 +383,7 @@ final class Client
      * A backend key reads everything in its project. Which results a given user may see is for your application
      * to decide before it calls this.
      *
+     * @param list<string> $breakouts Stream every current and future combination of each aggregate ID.
      * @param iterable<AggregateRef|string|array<array-key, mixed>> $aggregates For an aggregate with a breakout,
      *        a reference names one combination: a token for shop 42 cannot read shop 43.
      * @param iterable<string> $funnels   The IDs of funnels, or of instances of funnel templates.
@@ -367,10 +392,14 @@ final class Client
      *
      * @throws FoldstreamException
      */
-    public function mintToken(iterable $aggregates = [], iterable $funnels = [], ?int $expiresIn = null): Token
-    {
+    public function mintToken(
+        iterable $aggregates = [],
+        iterable $funnels = [],
+        ?int $expiresIn = null,
+        array $breakouts = [],
+    ): Token {
         try {
-            $query = new Query($aggregates, $funnels);
+            $query = new Query($aggregates, $funnels, $breakouts);
         } catch (\InvalidArgumentException $e) {
             throw new InvalidException($e->getMessage(), previous: $e);
         }
@@ -383,6 +412,9 @@ final class Client
         }
         if ($query->funnels !== []) {
             $body['funnels'] = $query->funnels;
+        }
+        if ($breakouts !== []) {
+            $body['breakouts'] = array_values($breakouts);
         }
         if ($expiresIn !== null) {
             $body['expires_in'] = $expiresIn;
@@ -401,9 +433,9 @@ final class Client
      * @param callable(Query): (Query|bool) $authorize Decides what this request's user may read.
      * @param int|null                      $expiresIn Each token's lifetime in seconds.
      */
-    public function tokenEndpoint(callable $authorize, ?int $expiresIn = null): TokenEndpoint
+    public function tokenEndpoint(callable $authorize, ?int $expiresIn = null, bool $allowBreakouts = false): TokenEndpoint
     {
-        return new TokenEndpoint($this, $authorize(...), $expiresIn);
+        return new TokenEndpoint($this, $authorize(...), $expiresIn, $allowBreakouts);
     }
 
     /**

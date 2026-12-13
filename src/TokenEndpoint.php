@@ -41,6 +41,7 @@ final class TokenEndpoint
         private readonly Client $client,
         private readonly \Closure $authorize,
         private readonly ?int $expiresIn = null,
+        private readonly bool $allowBreakouts = false,
     ) {
     }
 
@@ -67,6 +68,9 @@ final class TokenEndpoint
                 'error' => 'Send what to read as JSON: { "aggregates": […], "funnels": […] }.',
             ]);
         }
+        if ($requested->breakouts !== [] && !$this->allowBreakouts) {
+            return $this->respond(403, ['error' => 'Aggregate-wide subscriptions are disabled.']);
+        }
         $allowed = ($this->authorize)($requested);
         if ($allowed === false) {
             return $this->respond(403, ['error' => 'You may not read this.']);
@@ -75,7 +79,7 @@ final class TokenEndpoint
             $allowed = $requested;
         }
         try {
-            $token = $this->client->mintToken($allowed->aggregates, $allowed->funnels, $this->expiresIn);
+            $token = $this->client->mintToken($allowed->aggregates, $allowed->funnels, $this->expiresIn, $allowed->breakouts);
         } catch (InvalidException $e) {
             return $this->respond(422, ['error' => 'invalid input', 'fields' => (object) $e->fields]);
         } catch (FoldstreamException $e) {
@@ -116,7 +120,7 @@ final class TokenEndpoint
             $aggregates[] = new AggregateRef($entry['id'], $breakout);
         }
 
-        return new Query($aggregates, (array) ($data['funnels'] ?? []));
+        return new Query($aggregates, (array) ($data['funnels'] ?? []), (array) ($data['breakouts'] ?? []));
     }
 
     /**

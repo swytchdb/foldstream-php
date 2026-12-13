@@ -24,9 +24,18 @@ final class Query
      *        it ('sold:42:eu').
      * @param iterable<string> $funnels Funnel IDs. Name an instance of a funnel template by the instance's ID,
      *        not the template's.
+     * @param list<string> $breakouts Aggregate-wide grants for token authorization. Use streamBreakouts to subscribe.
      */
-    public function __construct(iterable $aggregates = [], iterable $funnels = [])
+    public function __construct(iterable $aggregates = [], iterable $funnels = [], public readonly array $breakouts = [])
     {
+        if (!array_is_list($breakouts)) {
+            throw new \InvalidArgumentException('Expected a list of breakout IDs.');
+        }
+        foreach ($breakouts as $id) {
+            if (!is_string($id) || $id === '' || strpbrk($id, ',:') !== false || trim($id) !== $id) {
+                throw new \InvalidArgumentException('Invalid breakout aggregate ID.');
+            }
+        }
         $refs = [];
         foreach ($aggregates as $ref) {
             $ref = AggregateRef::from($ref);
@@ -45,12 +54,12 @@ final class Query
 
     public function isEmpty(): bool
     {
-        return $this->aggregates === [] && $this->funnels === [];
+        return $this->aggregates === [] && $this->funnels === [] && $this->breakouts === [];
     }
 
     public function count(): int
     {
-        return count($this->aggregates) + count($this->funnels);
+        return count($this->aggregates) + count($this->funnels) + count($this->breakouts);
     }
 
     /**
@@ -60,6 +69,9 @@ final class Query
      */
     public function chunks(): array
     {
+        if ($this->breakouts !== []) {
+            throw new \InvalidArgumentException('Use streamBreakouts to follow all combinations.');
+        }
         $aggregates = $this->aggregates;
         $funnels = $this->funnels;
         $out = [];
@@ -77,6 +89,9 @@ final class Query
      */
     public function toQueryString(): string
     {
+        if ($this->breakouts !== []) {
+            throw new \InvalidArgumentException('Use streamBreakouts to follow all combinations.');
+        }
         $parts = [];
         if ($this->aggregates !== []) {
             $parts[] = 'ids=' . rawurlencode(implode(',', array_map(strval(...), $this->aggregates)));

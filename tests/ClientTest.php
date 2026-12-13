@@ -568,6 +568,34 @@ final class ClientTest extends TestCase
         self::assertStringNotContainsString('boom', $response->body);
     }
 
+    public function testStreamBreakouts(): void
+    {
+        $this->transport->connection(static function (): \Generator {
+            yield "event: breakout\ndata: {\"id\":\"sold\",\"breakout\":[\"42\",\"7\"],\"value\":0}\n\n";
+            yield "event: breakout\ndata: {\"id\":\"sold\",\"breakout\":[\"43\",\"7\"],\"value\":2.5}\n\n";
+        });
+        $seen = [];
+        foreach ($this->client()->streamBreakouts('sold', 2) as $row) {
+            $seen[] = $row;
+            if (count($seen) === 2) {
+                break;
+            }
+        }
+        self::assertSame(self::API . '/results/stream?breakouts=sold', $this->transport->streams[0]['url']);
+        self::assertSame([['breakout' => ['42', '7'], 'value' => 0], ['breakout' => ['43', '7'], 'value' => 2.5]], $seen);
+    }
+
+    public function testBreakoutTokenHandler(): void
+    {
+        $client = $this->client();
+        $body = '{"breakouts":["sold"]}';
+        $authorize = static fn (Query $scope): bool => $scope->breakouts === ['sold'];
+        self::assertSame(403, $client->tokenEndpoint($authorize)->handle('POST', $body)->status);
+        $this->transport->answer(201, '{"token":"abc","expires_at":"2030-01-01T00:00:00Z"}');
+        self::assertSame(200, $client->tokenEndpoint($authorize, allowBreakouts: true)->handle('POST', $body)->status);
+        self::assertSame($body, $this->transport->requests[0]['body']);
+    }
+
     public function testStream(): void
     {
         $this->transport
