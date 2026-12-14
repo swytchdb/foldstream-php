@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Foldstream\Http;
 
+use Foldstream\Exception\ConfigException;
 use Foldstream\Exception\NetworkException;
 
 /**
@@ -15,18 +16,25 @@ final class CurlTransport implements Transport
 
     private ?\CurlHandle $handle = null;
 
-    public function send(string $method, string $url, array $headers, ?string $body, float $timeout): Response
+    public function send(
+        string $method,
+        string $url,
+        #[\SensitiveParameter] array $headers,
+        #[\SensitiveParameter] ?string $body,
+        float $timeout,
+    ): Response
     {
         // One handle for all plain requests keeps the connection open between them.
-        $ch = $this->handle ??= curl_init();
+        $ch = $this->handle ??= curl_init() ?: throw new NetworkException('Could not initialize cURL.');
         curl_reset($ch);
-        curl_setopt_array($ch, $this->options($method, $url, $headers) + [
+        $options = $this->options($method, $url, $headers) + [
             CURLOPT_RETURNTRANSFER => true,
             CURLOPT_TIMEOUT_MS => (int) max(1, round($timeout * 1000)),
-        ]);
+        ];
         if ($body !== null) {
-            curl_setopt($ch, CURLOPT_POSTFIELDS, $body);
+            $options[CURLOPT_POSTFIELDS] = $body;
         }
+        self::configure($ch, $options);
         $answer = curl_exec($ch);
         if (!is_string($answer)) {
             throw new NetworkException(curl_error($ch) ?: 'The request failed.');
@@ -35,11 +43,11 @@ final class CurlTransport implements Transport
         return new Response((int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE), $answer);
     }
 
-    public function stream(string $url, array $headers, float $idleTimeout): \Generator
+    public function stream(string $url, #[\SensitiveParameter] array $headers, float $idleTimeout): \Generator
     {
         $buffer = '';
-        $ch = curl_init();
-        curl_setopt_array($ch, $this->options('GET', $url, $headers) + [
+        $ch = curl_init() ?: throw new NetworkException('Could not initialize cURL.');
+        self::configure($ch, $this->options('GET', $url, $headers) + [
             CURLOPT_WRITEFUNCTION => static function (\CurlHandle $ch, string $data) use (&$buffer): int {
                 $buffer .= $data;
 
@@ -47,7 +55,10 @@ final class CurlTransport implements Transport
             },
         ]);
         $multi = curl_multi_init();
-        curl_multi_add_handle($multi, $ch);
+        $status = curl_multi_add_handle($multi, $ch);
+        if ($status !== CURLM_OK) {
+            throw new NetworkException(curl_multi_strerror($status) ?? 'Could not start the stream.');
+        }
         try {
             $refused = '';
             $heard = microtime(true);
@@ -89,12 +100,25 @@ final class CurlTransport implements Transport
         }
     }
 
+    /** @param array<int, mixed> $options */
+    private static function configure(\CurlHandle $ch, #[\SensitiveParameter] array $options): void
+    {
+        try {
+            if (!curl_setopt_array($ch, $options)) {
+                throw new NetworkException('Could not configure cURL.');
+            }
+        } catch (\ValueError) {
+            // Invalid options are permanent. Do not retry or include credentials in the error.
+            throw new ConfigException('Invalid cURL request options.');
+        }
+    }
+
     /**
      * @param array<string, string> $headers
      *
      * @return array<int, mixed>
      */
-    private function options(string $method, string $url, array $headers): array
+    private function options(string $method, string $url, #[\SensitiveParameter] array $headers): array
     {
         $lines = [];
         foreach ($headers as $name => $value) {

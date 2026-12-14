@@ -363,7 +363,7 @@ final class Client
             $retry = $parser->retry ?? $retry;
             $delay = min($retry * 2 ** min($failures, 6), $this->maxRetryDelay);
             // Spread reconnections out, so that many streams cut off together do not come back together.
-            $delay = $delay / 2 + $delay / 2 * (mt_rand() / mt_getrandmax());
+            $delay *= random_int(500_000, 1_000_000) / 1_000_000;
             $failures++;
             if ($deadline !== null && microtime(true) + $delay >= $deadline) {
                 return;
