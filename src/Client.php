@@ -495,14 +495,14 @@ final class Client
         return $this->managementUrl('/invite');
     }
 
-    public function billingPortal(): string
+    public function billingPortal(?string $returnUrl = null): string
     {
-        return $this->managementUrl('/billing/portal');
+        return $this->managementUrl('/billing/portal', $returnUrl === null ? null : ['return_url' => $returnUrl]);
     }
 
-    private function managementUrl(string $path): string
+    private function managementUrl(string $path, ?array $body = null): string
     {
-        $url = $this->request('POST', $path)['url'] ?? null;
+        $url = $this->request('POST', $path, $body)['url'] ?? null;
         if (!is_string($url) || !preg_match('~^https?://~', $url)) {
             throw new ServerException('Missing management URL.');
         }
@@ -516,9 +516,11 @@ final class Client
     }
 
     /** @return array{checkout_url?: string, plan?: string, pending_plan?: string, pending_at?: string} */
-    public function choosePlan(string $plan, string $currency = 'eur'): array
+    public function choosePlan(string $plan, ?string $currency = null, ?string $successUrl = null, ?string $cancelUrl = null): array
     {
-        return $this->request('POST', '/billing/plan', ['plan' => $plan, 'currency' => $currency])
+        return $this->request('POST', '/billing/plan', array_filter([
+            'plan' => $plan, 'currency' => $currency, 'success_url' => $successUrl, 'cancel_url' => $cancelUrl,
+        ], static fn ($value) => $value !== null))
             ?? throw new ServerException('Missing plan decision.');
     }
 
